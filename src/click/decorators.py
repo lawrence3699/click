@@ -435,7 +435,8 @@ def version_option(
 
     If ``package_name`` is not provided, Click will try to detect it by
     inspecting the stack frames. This will be used to detect the
-    version, so it must match the name of the installed package.
+    version, and Click will resolve the installed distribution when
+    possible.
 
     :param version: The version number to show. If not provided, Click
         will try to detect it.
@@ -458,8 +459,9 @@ def version_option(
     .. versionchanged:: 8.0
         Use :mod:`importlib.metadata` instead of ``pkg_resources``. The
         version is detected based on the package name, not the entry
-        point name. The Python package name must match the installed
-        package name, or be passed with ``package_name=``.
+        point name. The Python package name is used to detect the
+        version, and Click will resolve the installed distribution when
+        possible.
     """
     if message is None:
         message = _("%(prog)s, version %(version)s")
@@ -497,10 +499,17 @@ def version_option(
             try:
                 version = importlib.metadata.version(package_name)
             except importlib.metadata.PackageNotFoundError:
-                raise RuntimeError(
-                    f"{package_name!r} is not installed. Try passing"
-                    " 'package_name' instead."
-                ) from None
+                distributions = importlib.metadata.packages_distributions().get(
+                    package_name
+                )
+
+                if distributions is not None and len(distributions) == 1:
+                    version = importlib.metadata.version(distributions[0])
+                else:
+                    raise RuntimeError(
+                        f"{package_name!r} is not installed. Try passing"
+                        " 'package_name' instead."
+                    ) from None
 
         if version is None:
             raise RuntimeError(

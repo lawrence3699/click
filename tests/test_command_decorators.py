@@ -3,6 +3,107 @@ import pytest
 import click
 
 
+def test_version_option_detects_distribution_name(monkeypatch, runner):
+    import importlib.metadata
+
+    def fake_version(name):
+        if name == "examplepkg":
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        if name == "example-pkg":
+            return "1.2.3"
+
+        raise AssertionError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_version)
+    monkeypatch.setattr(
+        importlib.metadata,
+        "packages_distributions",
+        lambda: {"examplepkg": ["example-pkg"]},
+    )
+
+    namespace = {"click": click, "__name__": "examplepkg.cli"}
+    exec(
+        """
+@click.command()
+@click.version_option()
+def cli():
+    pass
+""",
+        namespace,
+    )
+
+    result = runner.invoke(namespace["cli"], ["--version"])
+    assert result.exception is None
+    assert result.output == "cli, version 1.2.3\n"
+
+
+def test_version_option_avoids_metadata_lookup_during_normal_command_run(
+    monkeypatch, runner
+):
+    import importlib.metadata
+
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        lambda _: pytest.fail("version lookup should not run"),
+    )
+    monkeypatch.setattr(
+        importlib.metadata,
+        "packages_distributions",
+        lambda: pytest.fail("distribution lookup should not run"),
+    )
+
+    namespace = {"click": click, "__name__": "examplepkg.cli"}
+    exec(
+        """
+@click.command()
+@click.version_option()
+def cli():
+    click.echo("ok")
+""",
+        namespace,
+    )
+
+    result = runner.invoke(namespace["cli"])
+    assert result.exception is None
+    assert result.output == "ok\n"
+
+
+def test_version_option_requires_explicit_package_name_for_ambiguous_distributions(
+    monkeypatch, runner
+):
+    import importlib.metadata
+
+    def fake_version(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_version)
+    monkeypatch.setattr(
+        importlib.metadata,
+        "packages_distributions",
+        lambda: {"examplepkg": ["example-pkg", "example-pkg-stubs"]},
+    )
+
+    namespace = {"click": click, "__name__": "examplepkg.cli"}
+    exec(
+        """
+@click.command()
+@click.version_option()
+def cli():
+    pass
+""",
+        namespace,
+    )
+
+    result = runner.invoke(namespace["cli"], ["--version"])
+    assert isinstance(result.exception, RuntimeError)
+    assert (
+        str(result.exception)
+        == "'examplepkg' is not installed. Try passing 'package_name' instead."
+    )
+
+
 def test_command_no_parens(runner):
     @click.command
     def cli():
