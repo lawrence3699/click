@@ -12,6 +12,7 @@ from click.core import Option
 from click.shell_completion import add_completion_class
 from click.shell_completion import CompletionItem
 from click.shell_completion import ShellComplete
+from click.testing import CliRunner
 from click.types import Choice
 from click.types import File
 from click.types import Path
@@ -137,6 +138,60 @@ def test_argument_default():
     assert _get_words(cli, ["a"], "b") == ["b"]
     # ignore type validation
     assert _get_words(cli, ["x"], "b") == ["b"]
+
+
+def test_callable_default_not_evaluated_during_completion():
+    calls = []
+
+    def dynamic_default():
+        calls.append(None)
+        return "dynamic"
+
+    cli = Command(
+        "cli",
+        params=[
+            Option(["--name"], default=dynamic_default),
+            Argument(["choice"], type=Choice(["alpha", "beta"])),
+        ],
+    )
+
+    assert _get_words(cli, [], "") == ["alpha", "beta"]
+    assert _get_words(cli, ["alpha"], "") == []
+    assert calls == []
+
+    result = CliRunner().invoke(cli, ["alpha"])
+    assert result.exit_code == 0
+    assert calls == [None]
+
+
+def test_callable_default_map_not_evaluated_during_completion():
+    calls = []
+
+    def dynamic_default():
+        calls.append(None)
+        return "dynamic"
+
+    cli = Command(
+        "cli",
+        params=[
+            Option(["--name"]),
+            Argument(["choice"], type=Choice(["alpha", "beta"])),
+        ],
+    )
+
+    comp = ShellComplete(
+        cli,
+        {"default_map": {"name": dynamic_default}},
+        cli.name,
+        "_CLICK_COMPLETE",
+    )
+    assert [c.value for c in comp.get_completions([], "")] == ["alpha", "beta"]
+    assert [c.value for c in comp.get_completions(["alpha"], "")] == []
+    assert calls == []
+
+    result = CliRunner().invoke(cli, ["alpha"], default_map={"name": dynamic_default})
+    assert result.exit_code == 0
+    assert calls == [None]
 
 
 def test_type_choice():

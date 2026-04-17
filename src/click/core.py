@@ -2324,15 +2324,29 @@ class Parameter:
                 source = ParameterSource.ENVIRONMENT
 
         if value is UNSET:
-            default_map_value = ctx.lookup_default(self.name)  # type: ignore[arg-type]
-            if default_map_value is not None or (
+            default_map_set = (
                 ctx.default_map is not None and self.name in ctx.default_map
-            ):
+            )
+            default_map_value = ctx.lookup_default(  # type: ignore[arg-type]
+                self.name, call=not ctx.resilient_parsing
+            )
+
+            # Completion and other resilient parsing paths shouldn't evaluate
+            # callable defaults just to inspect parser state.
+            if ctx.resilient_parsing and callable(default_map_value):
+                default_map_value = UNSET
+                default_map_set = False
+
+            if default_map_value is not None or default_map_set:
                 value = default_map_value
                 source = ParameterSource.DEFAULT_MAP
 
         if value is UNSET:
-            default_value = self.get_default(ctx)
+            default_value = self.get_default(ctx, call=not ctx.resilient_parsing)
+
+            if ctx.resilient_parsing and callable(default_value):
+                default_value = UNSET
+
             if default_value is not UNSET:
                 value = default_value
                 source = ParameterSource.DEFAULT
